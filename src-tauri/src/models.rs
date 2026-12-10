@@ -216,6 +216,17 @@ pub struct DisciplineName {
     pub members: i64,
 }
 
+/// One teacher name in use on the roster, for the member-list filter.
+/// Spellings differing only in case are one entry.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TeacherName {
+    pub name: String,
+    /// Members (not archived) who list them.
+    pub members: i64,
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(test, derive(TS))]
 #[serde(rename_all = "camelCase")]

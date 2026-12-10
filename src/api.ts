@@ -12,6 +12,7 @@ import type {
   Dashboard,
   DisciplineInput,
   DisciplineName,
+  TeacherName,
   Document,
   DocumentInput,
   DocumentKind,
@@ -97,7 +98,7 @@ export const api = {
   settingsSet: (key: string, value: string) => call<null>("settings_set", { key, value }),
   backupNow: () => call<string>("backup_now"),
 
-  membersList: (args: { filter?: Filter; query?: string; discipline?: string; limit?: number }) =>
+  membersList: (args: { filter?: Filter; query?: string; discipline?: string; teacher?: string; limit?: number }) =>
     call<MemberRow[]>("members_list", args),
   memberGet: (id: number) => call<MemberDetail>("member_get", { id }),
   memberCreate: (input: MemberInput, disciplines: DisciplineInput[]) =>
@@ -127,6 +128,7 @@ export const api = {
     call<null>("discipline_update", { id, input }),
   disciplineRemove: (id: number) => call<null>("discipline_remove", { id }),
   disciplineNames: () => call<DisciplineName[]>("discipline_names"),
+  teacherNames: () => call<TeacherName[]>("teacher_names"),
 
   documentAdd: (input: DocumentInput) => call<Document>("document_add", { input }),
   documentOpen: (id: number) => call<null>("document_open", { id }),

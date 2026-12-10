@@ -17,17 +17,53 @@ pub(crate) const ID_DOC_MISSING: &str = "NOT has_id_document";
 /// "expired" always agree with what the member detail screen shows. `limit` is
 /// enforced because a list screen has no business loading the whole roster.
 ///
-/// `discipline` keeps only members who practise it (ignoring case), and
-/// combines with the filter and the search rather than replacing them.
+/// `discipline` keeps only members who practise it, `teacher` only those who
+/// list that teacher (both ignoring case); they combine with the filter and
+/// the search rather than replacing them.
 #[tauri::command]
 pub fn members_list(
     state: State<AppState>,
     filter: Option<Filter>,
     query: Option<String>,
     discipline: Option<String>,
+    teacher: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<MemberRow>> {
-    list(&state.db(), filter, query, discipline, limit)
+    list(&state.db(), filter, query, discipline, teacher, limit)
+}
+
+/// `member.teachers` is free text ("Rossi, Bianchi"): one (member, teacher)
+/// row per comma-separated name. ponytail: comma is the only separator, and
+/// matching is exact per name; a teacher table (DECISIONS 23) replaces this.
+const TEACHER_TOKENS: &str = "WITH RECURSIVE tok(member_id, name, rest) AS (
+       SELECT id, '', teachers || ',' FROM member WHERE teachers IS NOT NULL
+       UNION ALL
+       SELECT member_id, trim(substr(rest, 1, instr(rest, ',') - 1)),
+              substr(rest, instr(rest, ',') + 1)
+         FROM tok WHERE rest <> '')
+     SELECT member_id, name FROM tok WHERE name <> ''";
+
+/// Teacher names in use on the roster, for the member-list filter.
+#[tauri::command]
+pub fn teacher_names(state: State<AppState>) -> Result<Vec<TeacherName>> {
+    teacher_names_in(&state.db())
+}
+
+fn teacher_names_in(conn: &Connection) -> Result<Vec<TeacherName>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT min(t.name), count(DISTINCT t.member_id)
+           FROM ({TEACHER_TOKENS}) t JOIN member_status s ON s.id = t.member_id
+          GROUP BY t.name COLLATE NOCASE
+          ORDER BY t.name COLLATE NOCASE"
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(TeacherName {
+            name: r.get(0)?,
+            members: r.get(1)?,
+        })
+    })?;
+    rows.collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(Into::into)
 }
 
 fn list(
@@ -35,6 +71,7 @@ fn list(
     filter: Option<Filter>,
     query: Option<String>,
     discipline: Option<String>,
+    teacher: Option<String>,
     limit: Option<u32>,
 ) -> Result<Vec<MemberRow>> {
     let today = today().to_string();
@@ -73,11 +110,21 @@ fn list(
         ""
     };
 
+    let teacher = blank_to_none(teacher);
+    let taught = if teacher.is_some() {
+        format!(
+            "AND member_status.id IN (SELECT member_id FROM ({TEACHER_TOKENS})
+                                       WHERE name = :teacher COLLATE NOCASE)"
+        )
+    } else {
+        String::new()
+    };
+
     let sql = format!(
         "SELECT id, first_name, last_name, phone, email, joined_on,
                 paid_through, cert_through, last_checkin, has_id_document
            FROM member_status
-          WHERE ({clause}) {search} {practises}
+          WHERE ({clause}) {search} {practises} {taught}
           ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE
           LIMIT :limit"
     );
@@ -89,12 +136,14 @@ fn list(
     let limit = limit.unwrap_or(200);
     let needle = needle.unwrap_or_default();
     let discipline = discipline.unwrap_or_default();
+    let teacher = teacher.unwrap_or_default();
     let mut args: Vec<(&str, &dyn rusqlite::ToSql)> = vec![(":limit", &limit)];
     for (name, value) in [
         (":today", &today as &dyn rusqlite::ToSql),
         (":warn", &warn_days),
         (":q", &needle),
         (":disc", &discipline),
+        (":teacher", &teacher),
     ] {
         if sql.contains(name) {
             args.push((name, value));
@@ -490,7 +539,17 @@ mod tests {
     }
 
     fn practising(conn: &Connection, filter: Filter, query: &str, d: &str) -> Vec<String> {
-        firsts(list(conn, Some(filter), Some(query.into()), Some(d.into()), None).unwrap())
+        firsts(
+            list(
+                conn,
+                Some(filter),
+                Some(query.into()),
+                Some(d.into()),
+                None,
+                None,
+            )
+            .unwrap(),
+        )
     }
 
     #[test]
@@ -514,9 +573,57 @@ mod tests {
         let conn = roster();
         assert_eq!(practising(&conn, Filter::All, "", "  ").len(), 3);
         assert_eq!(
-            firsts(list(&conn, None, None, None, None).unwrap()).len(),
+            firsts(list(&conn, None, None, None, None, None).unwrap()).len(),
             3
         );
+    }
+
+    fn taught_by(conn: &Connection, t: &str) -> Vec<String> {
+        firsts(list(conn, None, None, None, Some(t.into()), None).unwrap())
+    }
+
+    #[test]
+    fn teacher_filter_splits_on_commas_and_ignores_case_and_spaces() {
+        let conn = roster();
+        conn.execute(
+            "UPDATE member SET teachers = 'Rossi,  Anna Bianchi' WHERE first_name = 'Ada'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE member SET teachers = 'rossi ,Verdi,' WHERE first_name = 'Grace'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(taught_by(&conn, "ROSSI"), ["Ada", "Grace"]);
+        assert_eq!(taught_by(&conn, "Anna Bianchi"), ["Ada"]);
+        assert!(
+            taught_by(&conn, "Bianchi").is_empty(),
+            "whole names only, not substrings"
+        );
+        assert_eq!(taught_by(&conn, "  ").len(), 3);
+    }
+
+    #[test]
+    fn teacher_names_group_spellings_and_skip_archived() {
+        let conn = roster();
+        conn.execute(
+            "UPDATE member SET teachers = 'Rossi, Bianchi' WHERE first_name = 'Ada'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE member SET teachers = 'rossi' WHERE first_name = 'Grace'",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE member SET teachers = 'Verdi', archived_at = '2026-01-01' WHERE first_name = 'Alan'", []).unwrap();
+        let got: Vec<_> = teacher_names_in(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|n| (n.name, n.members))
+            .collect();
+        assert_eq!(got, [("Bianchi".to_string(), 1), ("Rossi".to_string(), 2)]);
     }
 
     fn entries(conn: &Connection, id: i64) -> i64 {
