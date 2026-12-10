@@ -56,6 +56,9 @@ const it = {
   "members.discipline_label": "Disciplina",
   "members.discipline_all": "Tutte",
   "members.discipline_option": "{name} ({count})",
+  "members.teacher_label": "Insegnante",
+  "members.teacher_all": "Tutti",
+  "members.teacher_option": "{name} ({count})",
   "members.count_one": "{count} iscritto",
   "members.count_other": "{count} iscritti",
 

@@ -78,6 +78,12 @@ export type DisciplineName = { name: string,
  */
 members: number, };
 
+export type TeacherName = { name: string, 
+/**
+ * Members (not archived) who list them.
+ */
+members: number, };
+
 export type MemberDetail = { member: Member, memberships: Array<Membership>, documents: Array<Document>, disciplines: Array<Discipline>, paidThrough: string | null, certThrough: string | null, hasIdDocument: boolean, };
 
 export type Checkin = { id: number, memberId: number, at: string, membershipId: number | null, overrideReason: string | null, };

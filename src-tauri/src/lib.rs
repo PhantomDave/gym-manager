@@ -90,6 +90,7 @@ pub fn run() {
             commands::members::member_get,
             commands::members::member_update,
             commands::members::members_list,
+            commands::members::teacher_names,
             commands::memberships::membership_preview,
             commands::memberships::membership_renew,
             commands::memberships::membership_void,

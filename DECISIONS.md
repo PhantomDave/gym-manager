@@ -647,6 +647,16 @@ To stop new spellings of the same name piling up, every discipline name field
 suggests the existing names through a `<datalist>`. No migration, no Settings
 screen to keep in step.
 
+**Teachers get the same filter, from `member.teachers`** (added 2026-12-10). The
+member list has a second dropdown beside the discipline one. The column is free
+text ("Rossi, Bianchi"), so a recursive CTE in `members.rs` splits it on commas
+into one (member, teacher) row each; names are trimmed, matched whole and
+grouped ignoring case, as for disciplines. It means *the member lists that
+teacher*, independent of the discipline filter: teachers belong to the member,
+not to a discipline, so "Boxe" + "Rossi" is "boxers whom Rossi teaches", not
+"boxing taught by Rossi". No migration; the name field gets no `<datalist>`,
+because a datalist cannot suggest one name inside a comma-separated list.
+
 **Revisit if:** spellings still drift ("Box" and "Boxe" both in the filter), or
 the gym wants a fixed catalogue in Settings. The free-text column would then
 gain a foreign key, with a migration folding the existing spellings together.
