@@ -89,10 +89,14 @@ jobs:
       # UNVERIFIED: nobody has run this repacked AppImage on the Linux Mint
       # machine the .deb targets, or on anything else. Treat the Linux
       # updater path as unproven until someone does — see TODO.md.
+      #
+      # -maxdepth 1, here and below: tauri-cli 2.13 copies linuxdeploy and its
+      # plugin, both *.AppImage, into bundle/appimage/tools/. Only the app's own
+      # AppImage sits directly in bundle/appimage.
       - name: Strip the bundled graphics libraries out of the AppImage
         run: |
           set -euo pipefail
-          appimage=$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -n1)
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n1)
           test -n "$appimage"
           chmod +x "$appimage"
           "$appimage" --appimage-extract
@@ -124,7 +128,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
-          appimage=$(find src-tauri/target/release/bundle/appimage -name '*.AppImage' | head -n1)
+          appimage=$(find src-tauri/target/release/bundle/appimage -maxdepth 1 -name '*.AppImage' | head -n1)
           cargo tauri signer sign "$appimage"
 
       # NOT dist/: that is the frontend's build output, and collecting here
@@ -134,7 +138,8 @@ jobs:
         id: collect
         run: |
           mkdir -p release-artifacts
-          find src-tauri/target/release/bundle -type f \
+          find src-tauri/target/release/bundle/deb src-tauri/target/release/bundle/appimage \
+            -maxdepth 1 -type f \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.AppImage.sig' \) \
             -exec cp {} release-artifacts/ \;
           ls -lh release-artifacts
@@ -253,19 +258,21 @@ jobs:
       - name: Install the Tauri CLI
         run: cargo binstall -y --locked tauri-cli@^2
 
-      # dmg, not app: a .app alone has no install step for the user to run.
+      # dmg for the person installing: a .app alone has no install step to run.
+      # app for the updater: it is the only target that yields app.tar.gz, and
+      # `--bundles dmg` alone silently ships none (the bundler only warns).
       # Unsigned — there is no Apple Developer ID configured — so Gatekeeper
       # will refuse to open it until the user right-clicks > Open once.
-      # createUpdaterArtifacts (on in tauri.conf.json) additionally produces
-      # app.tar.gz + .sig next to the .dmg — that archive, not the .dmg, is
-      # what the updater installs. macos-latest builds arm64 only; there is
+      # createUpdaterArtifacts (on in tauri.conf.json) writes app.tar.gz + .sig
+      # to bundle/macos — that archive, not the .dmg, is what the updater
+      # installs. macos-latest builds arm64 only; there is
       # no Intel artifact.
       - name: Build bundles
         working-directory: src-tauri
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: cargo tauri build --bundles dmg
+        run: cargo tauri build --bundles app,dmg
 
       - name: Collect bundles
         id: collect
@@ -408,7 +415,7 @@ jobs:
                   return f.read().strip()
 
           targets = {
-              "linux-x86_64": (".AppImage", ".AppImage.sig"),
+              "linux-x86_64": ("_amd64.AppImage", "_amd64.AppImage.sig"),
               "windows-x86_64": ("-setup.exe", "-setup.exe.sig"),
               "darwin-aarch64": (".app.tar.gz", ".app.tar.gz.sig"),
           }
