@@ -4,7 +4,9 @@
 
 export type MemberRow = { id: number, firstName: string, lastName: string, phone: string | null, email: string | null, joinedOn: string, 
 /**
- * Last day currently paid for, or None if they have never had a membership.
+ * Furthest date the member is covered to — their latest membership or a
+ * discipline's custom expiry, whichever is later — or None if they have
+ * neither. See migration 0008.
  */
 paidThrough: string | null, 
 /**
@@ -15,7 +17,14 @@ certThrough: string | null, lastCheckin: string | null,
  * Whether an ID document (`DocumentKind::IdCard`) was ever added and not
  * deleted. Its expiry is not considered.
  */
-hasIdDocument: boolean, };
+hasIdDocument: boolean, 
+/**
+ * Names of the live disciplines the member is no longer covered for —
+ * past their own date, or past the membership they follow — beyond the
+ * grace days. Empty when none, and for one with no membership to lapse
+ * yet. `paid_through` is the furthest date, so it cannot say this.
+ */
+lapsedDisciplines: Array<string>, };
 
 export type Member = { id: number, firstName: string, lastName: string, nationalId: string | null, birthDate: string | null, phone: string | null, email: string | null, emergencyContact: string | null, emergencyPhone: string | null, notes: string | null, 
 /**
@@ -84,7 +93,14 @@ export type TeacherName = { name: string,
  */
 members: number, };
 
-export type MemberDetail = { member: Member, memberships: Array<Membership>, documents: Array<Document>, disciplines: Array<Discipline>, paidThrough: string | null, certThrough: string | null, hasIdDocument: boolean, };
+export type MemberDetail = { member: Member, memberships: Array<Membership>, documents: Array<Document>, disciplines: Array<Discipline>, paidThrough: string | null, certThrough: string | null, hasIdDocument: boolean, 
+/**
+ * Names of the live disciplines the member is no longer covered for —
+ * past their own date, or past the membership they follow — beyond the
+ * grace days. Empty when none, and for one with no membership to lapse
+ * yet. `paid_through` is the furthest date, so it cannot say this.
+ */
+lapsedDisciplines: Array<string>, };
 
 export type Checkin = { id: number, memberId: number, at: string, membershipId: number | null, overrideReason: string | null, };
 

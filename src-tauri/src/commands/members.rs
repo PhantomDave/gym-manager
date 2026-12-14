@@ -11,6 +11,51 @@ use crate::AppState;
 /// their counts cannot drift apart.
 pub(crate) const ID_DOC_MISSING: &str = "NOT has_id_document";
 
+/// The live disciplines of the `member_status` row in scope that are no longer
+/// covered, as one string joined by `\u{1f}` (see `split_names`), or NULL.
+///
+/// `paid_through` is the furthest date anyone is covered to, so it hides a
+/// discipline that lapsed while another still runs. A discipline's date is its
+/// own custom one or else the membership's latest end; with neither there is
+/// nothing to have lapsed (the person simply has no membership yet, which has
+/// its own badge). Lapsed means past `:grace` days, like the membership rule.
+/// Binds `:today` and `:grace`; the statement must select `FROM member_status`.
+const LAPSED_DISCIPLINES: &str = "(SELECT group_concat(name, char(31)) FROM (
+         SELECT d.name FROM member_discipline d
+          WHERE d.member_id = member_status.id AND d.removed_at IS NULL
+            AND coalesce(d.expires_on,
+                         (SELECT max(s.ends_on) FROM membership s
+                           WHERE s.member_id = d.member_id AND s.voided_at IS NULL))
+                < date(:today, '-' || :grace || ' days')))";
+
+/// Sorted here rather than in SQL: `group_concat` does not promise to follow a
+/// subquery's ORDER BY, so the order would hold by luck.
+fn split_names(joined: Option<String>) -> Vec<String> {
+    let mut names: Vec<String> = joined
+        .map(|j| j.split('\u{1f}').map(str::to_owned).collect())
+        .unwrap_or_default();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+fn grace_days(conn: &Connection) -> i64 {
+    crate::db::setting(conn, "grace_days", "0")
+        .parse()
+        .unwrap_or(0)
+}
+
+/// Lapsed disciplines of one member. See `LAPSED_DISCIPLINES`.
+fn lapsed_for(conn: &Connection, member_id: i64) -> Result<Vec<String>> {
+    let joined: Option<String> = conn.query_row(
+        &format!("SELECT {LAPSED_DISCIPLINES} FROM member_status WHERE id = :id"),
+        rusqlite::named_params! {
+            ":id": member_id, ":today": today().to_string(), ":grace": grace_days(conn),
+        },
+        |r| r.get(0),
+    )?;
+    Ok(split_names(joined))
+}
+
 /// List members, optionally filtered and searched.
 ///
 /// The filters are expressed against the `member_status` view, so "active" and
@@ -122,7 +167,8 @@ fn list(
 
     let sql = format!(
         "SELECT id, first_name, last_name, phone, email, joined_on,
-                paid_through, cert_through, last_checkin, has_id_document
+                paid_through, cert_through, last_checkin, has_id_document,
+                {LAPSED_DISCIPLINES}
            FROM member_status
           WHERE ({clause}) {search} {practises} {taught}
           ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE
@@ -137,9 +183,11 @@ fn list(
     let needle = needle.unwrap_or_default();
     let discipline = discipline.unwrap_or_default();
     let teacher = teacher.unwrap_or_default();
+    let grace = grace_days(conn);
     let mut args: Vec<(&str, &dyn rusqlite::ToSql)> = vec![(":limit", &limit)];
     for (name, value) in [
         (":today", &today as &dyn rusqlite::ToSql),
+        (":grace", &grace),
         (":warn", &warn_days),
         (":q", &needle),
         (":disc", &discipline),
@@ -198,6 +246,7 @@ pub fn member_get(state: State<AppState>, id: i64) -> Result<MemberDetail> {
         paid_through,
         cert_through,
         has_id_document,
+        lapsed_disciplines: lapsed_for(&conn, id)?,
     })
 }
 
@@ -419,6 +468,7 @@ fn map_member_row(r: &rusqlite::Row) -> rusqlite::Result<MemberRow> {
         cert_through: r.get(7)?,
         last_checkin: r.get(8)?,
         has_id_document: r.get(9)?,
+        lapsed_disciplines: split_names(r.get(10)?),
     })
 }
 
@@ -576,6 +626,69 @@ mod tests {
             firsts(list(&conn, None, None, None, None, None).unwrap()).len(),
             3
         );
+    }
+
+    /// Names of the disciplines flagged as lapsed, per member first name.
+    fn lapsed(conn: &Connection) -> Vec<(String, Vec<String>)> {
+        list(conn, None, None, None, None, None)
+            .unwrap()
+            .into_iter()
+            .map(|m| {
+                // The detail screen asks the same question by id; it must agree.
+                assert_eq!(lapsed_for(conn, m.id).unwrap(), m.lapsed_disciplines);
+                (m.first_name, m.lapsed_disciplines)
+            })
+            .collect()
+    }
+
+    /// Paid-through hides a lapsed discipline whenever something else is still
+    /// covered, so the roster names the ones that are not.
+    #[test]
+    fn lapsed_disciplines_are_named_and_respect_grace() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO member (id, first_name, last_name) VALUES
+               (1, 'Custom', 'Lapsed'), (2, 'Membership', 'Lapsed'),
+               (3, 'Not', 'Started'), (4, 'Removed', 'One');
+             INSERT INTO membership (member_id, starts_on, ends_on, price_cents) VALUES
+               (1, '2026-01-01', date('now','localtime','+10 days'), 3000),
+               (2, '2026-01-01', date('now','localtime','-10 days'), 3000),
+               (4, '2026-01-01', date('now','localtime','+10 days'), 3000);
+             INSERT INTO member_discipline (member_id, name, expires_on) VALUES
+               (1, 'Pilates', date('now','localtime','-5 days')),
+               (1, 'Yoga',    date('now','localtime','+5 days')),
+               (1, 'Boxe',    NULL),
+               (2, 'Pilates', date('now','localtime','+30 days')),
+               (2, 'Boxe',    NULL),
+               (3, 'Boxe',    NULL);
+             INSERT INTO member_discipline (member_id, name, expires_on, removed_at)
+               VALUES (4, 'Pilates', date('now','localtime','-5 days'), '2026-01-02 10:00:00');",
+        )
+        .unwrap();
+
+        let names = |rows: Vec<(String, Vec<String>)>, who: &str| {
+            rows.into_iter().find(|(n, _)| n == who).unwrap().1
+        };
+        let rows = lapsed(&conn);
+        // A custom date that ran out while the membership is fine.
+        assert_eq!(names(rows.clone(), "Custom"), ["Pilates"]);
+        // The membership ended but a custom date keeps them covered: the one
+        // that followed the membership is the lapsed one.
+        assert_eq!(names(rows.clone(), "Membership"), ["Boxe"]);
+        // Nothing to lapse before a first membership exists, and removed ones
+        // are gone.
+        assert!(names(rows.clone(), "Not").is_empty());
+        assert!(names(rows, "Removed").is_empty());
+
+        // Inside the grace window it is not lapsed yet.
+        conn.execute(
+            "UPDATE setting SET value = '10' WHERE key = 'grace_days'",
+            [],
+        )
+        .unwrap();
+        let rows = lapsed(&conn);
+        assert!(names(rows.clone(), "Custom").is_empty());
+        assert!(names(rows, "Membership").is_empty());
     }
 
     fn taught_by(conn: &Connection, t: &str) -> Vec<String> {

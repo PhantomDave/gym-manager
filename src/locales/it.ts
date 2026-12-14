@@ -247,6 +247,8 @@ const it = {
   "status.ends_today": "Finisce oggi",
   "status.days_left_one": "{count} giorno",
   "status.days_left_other": "{count} giorni",
+  "status.disciplines_lapsed_one": "Disciplina scaduta: {names}",
+  "status.disciplines_lapsed_other": "Discipline scadute: {names}",
   "status.id_doc_missing": "Documento d'identità mancante",
   "status.cert_valid": "Certificato valido",
   "status.cert_expired": "Certificato scaduto",

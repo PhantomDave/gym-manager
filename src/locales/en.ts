@@ -209,6 +209,8 @@ const en: Record<CatalogueKey, string> = {
   "status.ends_today": "Ends today",
   "status.days_left_one": "{count} day",
   "status.days_left_other": "{count} days",
+  "status.disciplines_lapsed_one": "Discipline expired: {names}",
+  "status.disciplines_lapsed_other": "Disciplines expired: {names}",
   "status.id_doc_missing": "ID document missing",
   "status.cert_valid": "Certificate valid",
   "status.cert_expired": "Certificate expired",

@@ -44,6 +44,20 @@ pub struct Expiry {
     pub label: Option<String>,
 }
 
+/// Membership expiries as the same row shape. Reads `membership` itself, not
+/// `member_status.paid_through`: that column also covers custom discipline
+/// dates, which are listed on their own below and must not appear twice.
+const MEMBERSHIP_EXPIRIES: &str = "
+         SELECT s.id, s.first_name, s.last_name, s.phone, 'membership' AS kind,
+                m.ends_on AS date,
+                CAST(julianday(m.ends_on) - julianday(:today) AS INTEGER) AS days_left,
+                NULL AS label
+           FROM (SELECT member_id, max(ends_on) AS ends_on FROM membership
+                  WHERE voided_at IS NULL GROUP BY member_id) m
+           JOIN member_status s ON s.id = m.member_id
+          WHERE m.ends_on >= date(:today, '-' || :overdue || ' days')
+            AND m.ends_on <= date(:today, '+' || :days || ' days')";
+
 /// Custom discipline expiries as `(member_id, name, date)` rows, read from
 /// `member_status` so archived members drop out the same way they do above.
 /// Shared with the test, so the branch it checks is the one that ships.
@@ -74,14 +88,7 @@ pub fn expiries_list(
     let today = today().to_string();
 
     let mut stmt = conn.prepare(&format!(
-        "SELECT id, first_name, last_name, phone, 'membership' AS kind,
-                paid_through AS date,
-                CAST(julianday(paid_through) - julianday(:today) AS INTEGER) AS days_left,
-                NULL AS label
-           FROM member_status
-          WHERE paid_through IS NOT NULL
-            AND paid_through >= date(:today, '-' || :overdue || ' days')
-            AND paid_through <= date(:today, '+' || :days || ' days')
+        "{MEMBERSHIP_EXPIRIES}
 
          UNION ALL
 
@@ -176,7 +183,7 @@ fn missing(conn: &rusqlite::Connection, clause: &str, kind: ExpiryKind) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{ExpiryKind, DISCIPLINE_EXPIRIES};
+    use super::{ExpiryKind, DISCIPLINE_EXPIRIES, MEMBERSHIP_EXPIRIES};
     use crate::db;
 
     /// The SQL literals `'membership'`/`'certificate'` below have to agree
@@ -254,6 +261,40 @@ mod tests {
         assert_eq!(rows[0].1, -3);
         assert_eq!(rows[1].0, kind_str(ExpiryKind::Membership));
         assert_eq!(rows[1].1, 5);
+    }
+
+    /// `member_status.paid_through` now includes custom discipline dates, but
+    /// the membership rows must keep reporting the membership alone: the
+    /// discipline already has its own row, and two rows would be two calls.
+    #[test]
+    fn membership_expiries_ignore_custom_discipline_dates() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO member (id, first_name, last_name) VALUES
+               (1, 'Only', 'Discipline'), (2, 'Both', 'Dates');
+             INSERT INTO membership (member_id, starts_on, ends_on, price_cents) VALUES
+               (2, date('now','localtime'), date('now','localtime','+5 days'), 3000);
+             INSERT INTO member_discipline (member_id, name, expires_on) VALUES
+               (1, 'Pilates', date('now','localtime','+3 days')),
+               (2, 'Pilates', date('now','localtime','+20 days'));",
+        )
+        .unwrap();
+
+        let mut stmt = conn.prepare(MEMBERSHIP_EXPIRIES).unwrap();
+        let rows: Vec<(i64, i64)> = stmt
+            .query_map(
+                rusqlite::named_params! {
+                    ":today": super::super::today().to_string(), ":days": 30, ":overdue": 60,
+                },
+                |r| Ok((r.get(0)?, r.get(6)?)),
+            )
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+
+        // Member 1 has no membership, so no membership row; member 2's row is
+        // the membership's +5 days, not the discipline's +20.
+        assert_eq!(rows, [(2, 5)]);
     }
 
     /// Only custom dates are listed, removed and archived ones are not, and

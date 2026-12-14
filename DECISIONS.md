@@ -634,6 +634,38 @@ Only disciplines with a custom date appear on the Expiries screen as their own
 rows. One that follows the membership is already the membership row, and
 listing it again would put the same phone call on the list twice.
 
+**A custom discipline date counts as coverage — 2026-12-14.** A person with no
+membership row but a discipline carrying its own date was shown as "never
+enrolled", because `paid_through` looked at memberships alone. It is now the
+furthest of the latest live `ends_on` and the live disciplines' custom
+`expires_on` (migration 0008, still derived, still no stored column), so the
+badge, the roster filters and the dashboard tiles all agree that such a person
+is covered. Three things deliberately do *not* read it: the entry check (a
+running discipline must not admit someone whose membership has lapsed),
+renewals (they start from `membership` directly, so a discipline date never
+moves where a renewal begins) and the Expiries screen (its membership rows come
+from `membership`, so a custom date is one row, the discipline, not two). The
+consequence to know: the badge says "paid until" the furthest date, which may be
+a discipline's, not the membership's. **Revisit if** the desk needs to tell a
+membership lapse from a discipline lapse at a glance — that wants a separate
+badge, not a second date in this column.
+
+**A lapsed discipline gets its own tag — 2026-12-14.** Because `paid_through` is
+now the furthest date, the membership badge can be green while one discipline
+has run out (membership ended, Pilates runs to next month, Boxe followed the
+membership). `member_status` rows therefore also carry `lapsed_disciplines`:
+the names of the live disciplines past their date — their own, or the latest
+membership's they follow — beyond the grace days. It is computed in SQL
+(`LAPSED_DISCIPLINES` in `members.rs`, shared by the roster and the detail
+screen, so they cannot disagree) and `statusOf` turns it into an amber tag,
+"Disciplina scaduta: Pilates". Three edges are deliberate. A follower with no
+membership at all is not lapsed — nothing has started, and "Mai iscritto" says
+so. Inside the grace days nothing is tagged yet, where the membership itself
+would show "Scaduto da poco"; the discipline row on the card still shows it.
+And when the membership badge is already red the tag is dropped: everything has
+lapsed, and the names would only repeat it. Amber, not red: a lapsed discipline
+is a conversation at the desk, not a reason to turn someone away.
+
 The discipline badge uses the membership rule in `statusOf`'s module — grace
 and warning days included — because a discipline is paid time, not a
 certificate. Removal is a soft delete, like documents.

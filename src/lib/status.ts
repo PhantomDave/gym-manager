@@ -1,7 +1,7 @@
 // The one status rule.
 //
-// The backend hands over two raw dates and whether an ID document is on file;
-// every colour in the interface is
+// The backend hands over two raw dates, whether an ID document is on file and
+// the names of any lapsed disciplines; every colour in the interface is
 // decided here and nowhere else. A view that needs to know whether someone is
 // in good standing calls this — it never compares dates itself.
 
@@ -17,12 +17,20 @@ export interface Status {
   tone: Tone;
   membership: BadgeSpec;
   certificate: BadgeSpec;
-  /** Membership and certificate, then the ID document only when it is missing. */
+  /**
+   * Membership and certificate, then a tag for lapsed disciplines and the ID
+   * document, each only when there is something to say.
+   */
   badges: BadgeSpec[];
 }
 
 export function statusOf(
-  row: { paidThrough: string | null; certThrough: string | null; hasIdDocument: boolean },
+  row: {
+    paidThrough: string | null;
+    certThrough: string | null;
+    hasIdDocument: boolean;
+    lapsedDisciplines: string[];
+  },
   settings: StatusSettings,
 ): Status {
   const membership = membershipBadge(row.paidThrough, settings);
@@ -33,7 +41,27 @@ export function statusOf(
   const idDocument: BadgeSpec | null = row.hasIdDocument
     ? null
     : { tone: "warn", text: t("status.id_doc_missing") };
-  const badges = [membership, certificate, ...(idDocument ? [idDocument] : [])];
+  // `paidThrough` is the furthest date anything is covered to, so the
+  // membership badge can be green while one discipline has run out. Name it.
+  // Amber: that discipline is a conversation, not a locked door. Skipped when
+  // the membership badge is already red, since then everything has lapsed and
+  // the list of names would only repeat it.
+  const lapsed: BadgeSpec | null =
+    row.lapsedDisciplines.length > 0 && membership.tone !== "blocked"
+      ? {
+          tone: "warn",
+          text: t("status.disciplines_lapsed", {
+            count: row.lapsedDisciplines.length,
+            names: row.lapsedDisciplines.join(", "),
+          }),
+        }
+      : null;
+  const badges = [
+    membership,
+    certificate,
+    ...(lapsed ? [lapsed] : []),
+    ...(idDocument ? [idDocument] : []),
+  ];
   return {
     tone: badges.reduce<Tone>((acc, b) => worst(acc, b.tone), "ok"),
     membership,

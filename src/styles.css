@@ -401,6 +401,10 @@ select {
 
 /* Badges -------------------------------------------------------------- */
 .badges { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+/* In a list row the badges wrap instead of squeezing the name to nothing: the
+   name column is `flex: 1` from a zero basis, so badges that never wrapped took
+   the whole row. A share, not a size, so it needs no token. */
+.row .badges { max-width: 60%; justify-content: flex-end; }
 
 .badge {
   display: inline-flex;

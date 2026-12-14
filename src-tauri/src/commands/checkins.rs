@@ -60,8 +60,15 @@ fn evaluate(conn: &rusqlite::Connection, member_id: i64) -> Result<EntryCheck> {
         Option<String>,
     ) = conn
         .query_row(
-            "SELECT first_name, last_name, paid_through, cert_through
-               FROM member_status WHERE id = ?1",
+            // The membership's own end, not `member_status.paid_through`: that
+            // column is the furthest date including custom discipline dates,
+            // and a discipline still running must not let in someone whose
+            // membership has lapsed (DECISIONS 23).
+            "SELECT s.first_name, s.last_name,
+                    (SELECT max(m.ends_on) FROM membership m
+                      WHERE m.member_id = s.id AND m.voided_at IS NULL),
+                    s.cert_through
+               FROM member_status s WHERE s.id = ?1",
             [member_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
@@ -245,4 +252,33 @@ pub fn checkins_today(state: State<AppState>) -> Result<Vec<CheckinRow>> {
     })?;
     rows.collect::<std::result::Result<Vec<_>, _>>()
         .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+
+    /// A discipline's custom date is not membership coverage: with the
+    /// membership lapsed the desk must still be told to block, and an
+    /// override must leave its reason on the check-in.
+    #[test]
+    fn a_running_discipline_does_not_admit_a_lapsed_membership() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO member (id, first_name, last_name) VALUES (1, 'Ada', 'Lovelace');
+             INSERT INTO membership (member_id, starts_on, ends_on, price_cents)
+               VALUES (1, '2026-01-01', date('now','localtime','-10 days'), 3000);
+             INSERT INTO member_discipline (member_id, name, expires_on)
+               VALUES (1, 'Pilates', date('now','localtime','+30 days'));
+             INSERT INTO document (member_id, kind, expires_on)
+               VALUES (1, 'health_cert', date('now','localtime','+200 days'));",
+        )
+        .unwrap();
+
+        let check = evaluate(&conn, 1).unwrap();
+        assert_eq!(check.status, EntryStatus::Block);
+        assert_eq!(check.reasons[0].code, "entry.membership_expired");
+        assert_eq!(check.membership_id, None);
+    }
 }
