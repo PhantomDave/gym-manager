@@ -26,13 +26,16 @@ const LAPSED_DISCIPLINES: &str = "(SELECT group_concat(name, char(31)) FROM (
             AND coalesce(d.expires_on,
                          (SELECT max(s.ends_on) FROM membership s
                            WHERE s.member_id = d.member_id AND s.voided_at IS NULL))
-                < date(:today, '-' || :grace || ' days')
-          ORDER BY d.name COLLATE NOCASE))";
+                < date(:today, '-' || :grace || ' days')))";
 
+/// Sorted here rather than in SQL: `group_concat` does not promise to follow a
+/// subquery's ORDER BY, so the order would hold by luck.
 fn split_names(joined: Option<String>) -> Vec<String> {
-    joined
+    let mut names: Vec<String> = joined
         .map(|j| j.split('\u{1f}').map(str::to_owned).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    names.sort_by_key(|n| n.to_lowercase());
+    names
 }
 
 fn grace_days(conn: &Connection) -> i64 {

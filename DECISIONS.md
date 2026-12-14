@@ -639,11 +639,12 @@ membership row but a discipline carrying its own date was shown as "never
 enrolled", because `paid_through` looked at memberships alone. It is now the
 furthest of the latest live `ends_on` and the live disciplines' custom
 `expires_on` (migration 0008, still derived, still no stored column), so the
-badge, the roster filters, the dashboard tiles and the entry check all agree
-that such a person is covered. Two things deliberately do *not* read it: renewals
-start from `membership` directly, so a discipline date never moves where a
-renewal begins, and the Expiries screen builds its membership rows from
-`membership`, so a custom date is one row (the discipline), not two. The
+badge, the roster filters and the dashboard tiles all agree that such a person
+is covered. Three things deliberately do *not* read it: the entry check (a
+running discipline must not admit someone whose membership has lapsed),
+renewals (they start from `membership` directly, so a discipline date never
+moves where a renewal begins) and the Expiries screen (its membership rows come
+from `membership`, so a custom date is one row, the discipline, not two). The
 consequence to know: the badge says "paid until" the furthest date, which may be
 a discipline's, not the membership's. **Revisit if** the desk needs to tell a
 membership lapse from a discipline lapse at a glance — that wants a separate
