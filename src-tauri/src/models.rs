@@ -47,7 +47,9 @@ pub struct MemberRow {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub joined_on: String,
-    /// Last day currently paid for, or None if they have never had a membership.
+    /// Furthest date the member is covered to — their latest membership or a
+    /// discipline's custom expiry, whichever is later — or None if they have
+    /// neither. See migration 0008.
     pub paid_through: Option<String>,
     /// Expiry of the newest health certificate on file, or None if there is none.
     pub cert_through: Option<String>,
@@ -55,6 +57,11 @@ pub struct MemberRow {
     /// Whether an ID document (`DocumentKind::IdCard`) was ever added and not
     /// deleted. Its expiry is not considered.
     pub has_id_document: bool,
+    /// Names of the live disciplines the member is no longer covered for —
+    /// past their own date, or past the membership they follow — beyond the
+    /// grace days. Empty when none, and for one with no membership to lapse
+    /// yet. `paid_through` is the furthest date, so it cannot say this.
+    pub lapsed_disciplines: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -238,6 +245,11 @@ pub struct MemberDetail {
     pub paid_through: Option<String>,
     pub cert_through: Option<String>,
     pub has_id_document: bool,
+    /// Names of the live disciplines the member is no longer covered for —
+    /// past their own date, or past the membership they follow — beyond the
+    /// grace days. Empty when none, and for one with no membership to lapse
+    /// yet. `paid_through` is the furthest date, so it cannot say this.
+    pub lapsed_disciplines: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

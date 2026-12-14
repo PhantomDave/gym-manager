@@ -575,8 +575,13 @@ def verify(conn: sqlite3.Connection, plan: list[tuple[int, str, str]],
     seen: set[tuple[str, str]] = set()
 
     for member_id, membership, cert in plan:
+        # The membership date comes from `membership`, not the view's
+        # `paid_through`: that one also covers custom discipline dates (0008),
+        # which the seeder hands out at random and which are not under test here.
         row = conn.execute(
-            "SELECT paid_through, cert_through FROM member_status WHERE id = ?",
+            "SELECT (SELECT max(ends_on) FROM membership"
+            "         WHERE member_id = s.id AND voided_at IS NULL), s.cert_through"
+            "  FROM member_status s WHERE s.id = ?",
             (member_id,),
         ).fetchone()
         if row is None:

@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0005_id_document_status.sql"),
     include_str!("migrations/0006_member_discipline.sql"),
     include_str!("migrations/0007_member_entries.sql"),
+    include_str!("migrations/0008_status_covers_disciplines.sql"),
 ];
 
 /// Open (creating if needed) the database and bring it up to date.
@@ -126,6 +127,48 @@ mod tests {
             .unwrap();
         assert_eq!(paid, "2026-01-31");
         assert_eq!(cert, "2026-12-31");
+    }
+
+    /// `paid_through` is the furthest date the member is covered to: the
+    /// membership or a discipline's custom expiry, whichever is later.
+    #[test]
+    fn paid_through_is_the_furthest_of_membership_and_custom_disciplines() {
+        let conn = open_in_memory().unwrap();
+        conn.execute_batch(
+            "INSERT INTO member (id, first_name, last_name) VALUES
+               (1, 'Only', 'Discipline'), (2, 'Later', 'Discipline'),
+               (3, 'Earlier', 'Discipline'), (4, 'Follows', 'Membership'),
+               (5, 'Removed', 'Discipline');
+             INSERT INTO membership (member_id, starts_on, ends_on, price_cents) VALUES
+               (2, '2026-01-01', '2026-01-31', 3000),
+               (3, '2026-01-01', '2026-03-31', 3000),
+               (4, '2026-01-01', '2026-01-31', 3000);
+             INSERT INTO member_discipline (member_id, name, expires_on) VALUES
+               (1, 'Pilates', '2026-06-30'),
+               (2, 'Pilates', '2026-06-30'),
+               (3, 'Pilates', '2026-02-15'),
+               (4, 'Pilates', NULL);
+             INSERT INTO member_discipline (member_id, name, expires_on, removed_at)
+               VALUES (5, 'Pilates', '2026-06-30', '2026-01-02 10:00:00');",
+        )
+        .unwrap();
+        let paid = |id: i64| -> Option<String> {
+            conn.query_row(
+                "SELECT paid_through FROM member_status WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        // No membership at all, but covered by a discipline: not "never enrolled".
+        assert_eq!(paid(1).as_deref(), Some("2026-06-30"));
+        assert_eq!(paid(2).as_deref(), Some("2026-06-30"));
+        // An earlier custom date never shortens the membership.
+        assert_eq!(paid(3).as_deref(), Some("2026-03-31"));
+        // A discipline that follows the membership adds nothing of its own.
+        assert_eq!(paid(4).as_deref(), Some("2026-01-31"));
+        // A removed discipline covers nobody.
+        assert_eq!(paid(5), None);
     }
 
     #[test]
