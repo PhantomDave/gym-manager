@@ -223,12 +223,13 @@ pub struct DisciplineName {
     pub members: i64,
 }
 
-/// One teacher name in use on the roster, for the member-list filter.
-/// Spellings differing only in case are one entry.
+/// One entry of the teacher catalogue, for Settings, the member-list filter and
+/// the suggestions on the member form.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TeacherName {
+    pub id: i64,
     pub name: String,
     /// Members (not archived) who list them.
     pub members: i64,

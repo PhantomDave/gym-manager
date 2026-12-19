@@ -76,6 +76,7 @@ BRIDGE_STUB = r"""
     checkins_today: [],
     documents_expiring: [],
     members_list: [],
+    teacher_names: [{ id: 1, name: "Rossi", members: 2 }],
     expiries_list: [],
     certificates_missing: [],
     id_documents_missing: []

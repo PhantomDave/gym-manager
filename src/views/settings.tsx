@@ -9,7 +9,7 @@ import { api, checkForUpdate, installUpdate, type UpdateInfo } from "../api.js";
 import { FEATURES } from "../features.js";
 import { Field, Select } from "../components/ui.js";
 import { centsToEuros, eurosToCents } from "../lib/format.js";
-import type { Settings } from "../types.js";
+import type { Settings, TeacherName } from "../types.js";
 
 type UpdateState =
   | { kind: "idle" }
@@ -32,8 +32,33 @@ export function SettingsView({
 }) {
   const [values, setValues] = useState<Settings>(settings);
   const [update, setUpdate] = useState<UpdateState>({ kind: "idle" });
+  const [teachers, setTeachers] = useState<TeacherName[]>([]);
+  const [newTeacher, setNewTeacher] = useState("");
 
   useEffect(() => setValues(settings), [settings]);
+
+  const loadTeachers = () => void api.teacherNames().then(setTeachers);
+  useEffect(loadTeachers, []);
+
+  const addTeacher = async () => {
+    if (!newTeacher.trim()) return;
+    try {
+      await api.teacherAdd(newTeacher);
+      setNewTeacher("");
+      loadTeachers();
+    } catch {
+      // The toast already carries the reason; the typed name stays to be fixed.
+    }
+  };
+
+  const removeTeacher = async (id: number) => {
+    try {
+      await api.teacherRemove(id);
+      loadTeachers();
+    } catch {
+      // Refused (still on a card): the toast says so and the row stays.
+    }
+  };
 
   const runUpdateCheck = async () => {
     setUpdate({ kind: "checking" });
@@ -118,6 +143,45 @@ export function SettingsView({
           {wholeNumber("grace_days", t("settings.grace_days"))}
           {wholeNumber("expiry_warning_days", t("settings.expiry_warning_days"))}
           {wholeNumber("cert_warning_days", t("settings.cert_warning_days"))}
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>{t("settings.teachers")}</h2>
+        <p class="muted">{t("settings.teachers_hint")}</p>
+        <form
+          class="toolbar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void addTeacher();
+          }}
+        >
+          <Field
+            id="s-teacher-new"
+            label={t("settings.teacher_new")}
+            value={newTeacher}
+            onInput={setNewTeacher}
+          />
+          <button class="btn btn-primary" type="submit" disabled={!newTeacher.trim()}>
+            {t("settings.teacher_add")}
+          </button>
+        </form>
+        <div class="list">
+          {teachers.map((n) => (
+            <div class="row" key={n.id}>
+              <div class="grow">
+                <div class="name">{n.name}</div>
+                <div class="sub">{t("settings.teacher_members", { count: n.members })}</div>
+              </div>
+              <button
+                class="btn btn-sm btn-ghost btn-danger"
+                aria-label={t("settings.teacher_remove", { name: n.name })}
+                onClick={() => void removeTeacher(n.id)}
+              >
+                {t("settings.teacher_remove_short")}
+              </button>
+            </div>
+          ))}
         </div>
       </div>
 

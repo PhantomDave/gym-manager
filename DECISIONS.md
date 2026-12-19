@@ -689,9 +689,24 @@ not to a discipline, so "Boxe" + "Rossi" is "boxers whom Rossi teaches", not
 "boxing taught by Rossi". No migration; the name field gets no `<datalist>`,
 because a datalist cannot suggest one name inside a comma-separated list.
 
-**Revisit if:** spellings still drift ("Box" and "Boxe" both in the filter), or
-the gym wants a fixed catalogue in Settings. The free-text column would then
-gain a foreign key, with a migration folding the existing spellings together.
+**Teachers come from a catalogue in Settings** (added 2026-12-19). The front
+desk wanted to load the teachers once, apart from the members, instead of having
+the filter fish them out of whatever was typed on each card. Migration 0009 adds
+a `teacher` table (name unique ignoring case) seeded from the names already on
+the cards; Settings lists it, adds to it and removes from it. `member.teachers`
+stays free text — one column, comma-separated — so the member form is unchanged
+except for a row of buttons under the field that append a teacher from the
+catalogue (a `<datalist>` still cannot do that inside a list). On save, each
+name is tidied (spaces collapsed), folded onto the catalogue's spelling and added
+if new, and repeats are dropped, so "rossi" and "Rossi" can never be two
+teachers. The filter shows the catalogue, including teachers nobody lists yet.
+A teacher still on a live member's card cannot be removed: the filter would
+stop offering a name those members really carry. No file import: nobody asked
+for one and the roster is a few names.
+
+**Revisit if:** a teacher needs more than a name (phone, which disciplines), or
+the free-text column gets in the way. It would then become a (member, teacher)
+link table, with a migration splitting the existing text.
 
 ## 24. Entries left is a stored count, kept by hand — 2026-10-01
 

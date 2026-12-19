@@ -87,7 +87,7 @@ export type DisciplineName = { name: string,
  */
 members: number, };
 
-export type TeacherName = { name: string, 
+export type TeacherName = { id: number, name: string, 
 /**
  * Members (not archived) who list them.
  */
