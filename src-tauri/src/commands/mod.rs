@@ -12,6 +12,7 @@ pub mod documents;
 pub mod expiries;
 pub mod members;
 pub mod memberships;
+pub mod teachers;
 
 use chrono::{Local, NaiveDate};
 

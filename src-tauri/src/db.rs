@@ -12,7 +12,7 @@ use std::path::Path;
 
 use crate::error::Result;
 
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_init.sql"),
     include_str!("migrations/0002_language.sql"),
     include_str!("migrations/0003_optional_document_file.sql"),
@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_member_discipline.sql"),
     include_str!("migrations/0007_member_entries.sql"),
     include_str!("migrations/0008_status_covers_disciplines.sql"),
+    include_str!("migrations/0009_teacher.sql"),
 ];
 
 /// Open (creating if needed) the database and bring it up to date.

@@ -129,6 +129,8 @@ export const api = {
   disciplineRemove: (id: number) => call<null>("discipline_remove", { id }),
   disciplineNames: () => call<DisciplineName[]>("discipline_names"),
   teacherNames: () => call<TeacherName[]>("teacher_names"),
+  teacherAdd: (name: string) => call<null>("teacher_add", { name }),
+  teacherRemove: (id: number) => call<null>("teacher_remove", { id }),
 
   documentAdd: (input: DocumentInput) => call<Document>("document_add", { input }),
   documentOpen: (id: number) => call<null>("document_open", { id }),

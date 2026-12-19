@@ -19,6 +19,7 @@ import type {
   MemberInput,
   PaymentMethod,
   RenewalPreview,
+  TeacherName,
 } from "../types.js";
 
 /** The form's own state: every text field a plain string, never null — text
@@ -220,8 +221,11 @@ export function MemberFormDialog({
           value={form.emergencyContact} onInput={set("emergencyContact")} />
         <Field id="f-ep" label={t("field.emergency_phone")} type="tel" inputMode="tel"
           value={form.emergencyPhone} onInput={set("emergencyPhone")} />
-        <Field id="f-teachers" label={t("field.teachers")}
-          value={form.teachers} onInput={set("teachers")} />
+        <div class="field">
+          <Field id="f-teachers" label={t("field.teachers")}
+            value={form.teachers} onInput={set("teachers")} />
+          <TeacherChips value={form.teachers} onPick={set("teachers")} />
+        </div>
         <Field id="f-card" label={t("field.card_number")}
           value={form.cardNumber} onInput={set("cardNumber")} />
         <DateField id="f-card-expiry" label={t("field.card_expires_on")}
@@ -653,5 +657,31 @@ export function ConfirmDialog({
         }
       }}
     />
+  );
+}
+
+/** The catalogue's teachers as buttons under the free-text field. A datalist
+ * cannot suggest one name inside a comma-separated list (DECISIONS 23), so a
+ * click appends the name instead. Names already in the text are left out. */
+function TeacherChips({ value, onPick }: { value: string; onPick: (v: string) => void }) {
+  const [names, setNames] = useState<TeacherName[]>([]);
+  useEffect(() => void api.teacherNames().then(setNames), []);
+  const typed = value.split(",").map((n) => n.trim().toLowerCase());
+  const base = value.trim().replace(/,$/, "").trim();
+  const free = names.filter((n) => !typed.includes(n.name.toLowerCase()));
+  if (free.length === 0) return null;
+  return (
+    <div class="chips" role="group" aria-label={t("form.teacher_suggestions")}>
+      {free.map((n) => (
+        <button
+          type="button"
+          key={n.id}
+          class="chip"
+          onClick={() => onPick(base ? `${base}, ${n.name}` : n.name)}
+        >
+          + {n.name}
+        </button>
+      ))}
+    </div>
   );
 }

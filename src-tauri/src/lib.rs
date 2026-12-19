@@ -90,10 +90,12 @@ pub fn run() {
             commands::members::member_get,
             commands::members::member_update,
             commands::members::members_list,
-            commands::members::teacher_names,
             commands::memberships::membership_preview,
             commands::memberships::membership_renew,
             commands::memberships::membership_void,
+            commands::teachers::teacher_add,
+            commands::teachers::teacher_names,
+            commands::teachers::teacher_remove,
         ])
         .run(tauri::generate_context!())
         .expect("error while running gym-manager");

@@ -79,37 +79,15 @@ pub fn members_list(
 
 /// `member.teachers` is free text ("Rossi, Bianchi"): one (member, teacher)
 /// row per comma-separated name. ponytail: comma is the only separator, and
-/// matching is exact per name; a teacher table (DECISIONS 23) replaces this.
-const TEACHER_TOKENS: &str = "WITH RECURSIVE tok(member_id, name, rest) AS (
+/// matching is exact per name. The names themselves come from the `teacher`
+/// table (see `teachers.rs`).
+pub(crate) const TEACHER_TOKENS: &str = "WITH RECURSIVE tok(member_id, name, rest) AS (
        SELECT id, '', teachers || ',' FROM member WHERE teachers IS NOT NULL
        UNION ALL
        SELECT member_id, trim(substr(rest, 1, instr(rest, ',') - 1)),
               substr(rest, instr(rest, ',') + 1)
          FROM tok WHERE rest <> '')
      SELECT member_id, name FROM tok WHERE name <> ''";
-
-/// Teacher names in use on the roster, for the member-list filter.
-#[tauri::command]
-pub fn teacher_names(state: State<AppState>) -> Result<Vec<TeacherName>> {
-    teacher_names_in(&state.db())
-}
-
-fn teacher_names_in(conn: &Connection) -> Result<Vec<TeacherName>> {
-    let mut stmt = conn.prepare(&format!(
-        "SELECT min(t.name), count(DISTINCT t.member_id)
-           FROM ({TEACHER_TOKENS}) t JOIN member_status s ON s.id = t.member_id
-          GROUP BY t.name COLLATE NOCASE
-          ORDER BY t.name COLLATE NOCASE"
-    ))?;
-    let rows = stmt.query_map([], |r| {
-        Ok(TeacherName {
-            name: r.get(0)?,
-            members: r.get(1)?,
-        })
-    })?;
-    rows.collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(Into::into)
-}
 
 fn list(
     conn: &Connection,
@@ -268,6 +246,7 @@ fn create(conn: &Connection, input: MemberInput, disciplines: Vec<DisciplineInpu
     let card_expires_on = optional_date(input.card_expires_on, "card_expires_on")?;
 
     let tx = conn.unchecked_transaction()?;
+    let teachers = super::teachers::canonical(&tx, input.teachers)?;
     tx.execute(
         "INSERT INTO member (first_name, last_name, national_id, birth_date, phone,
                              email, emergency_contact, emergency_phone, notes,
@@ -283,7 +262,7 @@ fn create(conn: &Connection, input: MemberInput, disciplines: Vec<DisciplineInpu
             blank_to_none(input.emergency_contact),
             blank_to_none(input.emergency_phone),
             blank_to_none(input.notes),
-            blank_to_none(input.teachers),
+            teachers,
             blank_to_none(input.card_number),
             card_expires_on,
         ],
@@ -315,6 +294,7 @@ fn update(conn: &Connection, id: i64, input: MemberInput) -> Result<()> {
     let birth_date = optional_date(input.birth_date, "birth_date")?;
     let card_expires_on = optional_date(input.card_expires_on, "card_expires_on")?;
 
+    let teachers = super::teachers::canonical(conn, input.teachers)?;
     let changed = conn
         .execute(
             "UPDATE member SET first_name = ?2, last_name = ?3, national_id = ?4,
@@ -334,7 +314,7 @@ fn update(conn: &Connection, id: i64, input: MemberInput) -> Result<()> {
                 blank_to_none(input.emergency_contact),
                 blank_to_none(input.emergency_phone),
                 blank_to_none(input.notes),
-                blank_to_none(input.teachers),
+                teachers,
                 blank_to_none(input.card_number),
                 card_expires_on,
                 input.entries_left,
@@ -543,6 +523,25 @@ mod tests {
     }
 
     #[test]
+    fn saving_a_member_folds_teacher_spellings_onto_the_catalogue() {
+        let conn = db::open_in_memory().unwrap();
+        let mut input = named("Ada");
+        input.teachers = Some(" rossi ,  Anna   Bianchi,ROSSI".into());
+        let id = create(&conn, input, vec![]).unwrap();
+        assert_eq!(
+            load_member(&conn, id).unwrap().teachers.as_deref(),
+            Some("rossi, Anna Bianchi")
+        );
+        let mut input = named("Ada");
+        input.teachers = Some("ROSSI".into());
+        update(&conn, id, input).unwrap();
+        assert_eq!(
+            load_member(&conn, id).unwrap().teachers.as_deref(),
+            Some("rossi")
+        );
+    }
+
+    #[test]
     fn a_rejected_discipline_creates_no_member() {
         let conn = db::open_in_memory().unwrap();
         let err = create(
@@ -715,28 +714,6 @@ mod tests {
             "whole names only, not substrings"
         );
         assert_eq!(taught_by(&conn, "  ").len(), 3);
-    }
-
-    #[test]
-    fn teacher_names_group_spellings_and_skip_archived() {
-        let conn = roster();
-        conn.execute(
-            "UPDATE member SET teachers = 'Rossi, Bianchi' WHERE first_name = 'Ada'",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE member SET teachers = 'rossi' WHERE first_name = 'Grace'",
-            [],
-        )
-        .unwrap();
-        conn.execute("UPDATE member SET teachers = 'Verdi', archived_at = '2026-01-01' WHERE first_name = 'Alan'", []).unwrap();
-        let got: Vec<_> = teacher_names_in(&conn)
-            .unwrap()
-            .into_iter()
-            .map(|n| (n.name, n.members))
-            .collect();
-        assert_eq!(got, [("Bianchi".to_string(), 1), ("Rossi".to_string(), 2)]);
     }
 
     fn entries(conn: &Connection, id: i64) -> i64 {
