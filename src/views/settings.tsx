@@ -42,14 +42,22 @@ export function SettingsView({
 
   const addTeacher = async () => {
     if (!newTeacher.trim()) return;
-    await api.teacherAdd(newTeacher);
-    setNewTeacher("");
-    loadTeachers();
+    try {
+      await api.teacherAdd(newTeacher);
+      setNewTeacher("");
+      loadTeachers();
+    } catch {
+      // The toast already carries the reason; the typed name stays to be fixed.
+    }
   };
 
   const removeTeacher = async (id: number) => {
-    await api.teacherRemove(id);
-    loadTeachers();
+    try {
+      await api.teacherRemove(id);
+      loadTeachers();
+    } catch {
+      // Refused (still on a card): the toast says so and the row stays.
+    }
   };
 
   const runUpdateCheck = async () => {
