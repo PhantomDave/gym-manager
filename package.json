@@ -8,9 +8,9 @@
     "smoke": "bun run build && python3 scripts/smoke.py"
   },
   "dependencies": {
-    "preact": "^11.2.0"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }
